@@ -1,0 +1,37 @@
+name: Build NuarLauncher debug APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Download project from release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern "NuarLauncher-repo.zip"
+          unzip -q NuarLauncher-repo.zip -d project
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK platform and NDK
+        run: sdkmanager --install "platforms;android-37" "ndk;27.3.13750724"
+
+      - name: Build debug APK
+        working-directory: project
+        run: |
+          chmod +x gradlew
+          ./gradlew :app_pojavlauncher:assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NuarLauncher-debug-apk
+          path: project/app_pojavlauncher/build/outputs/apk/debug/*.apk
