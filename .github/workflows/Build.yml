@@ -10,12 +10,13 @@ jobs:
       contents: write
     timeout-minutes: 120
     steps:
-      - name: Download project from release
+      - name: Download project
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo "$GITHUB_REPOSITORY" --pattern "NuarLauncher-repo*.zip"
-          unzip -q NuarLauncher-repo*.zip -d project
+          gh release download src --repo "$GITHUB_REPOSITORY" --pattern "NuarLauncher-repo-v2.zip"
+          unzip -q NuarLauncher-repo-v2.zip -d project
+          grep -q nuar_mods_button project/app_pojavlauncher/src/main/res/layout-land/fragment_launcher.xml
 
       - uses: actions/setup-java@v4
         with:
@@ -34,36 +35,23 @@ jobs:
           yes | $SDKM --sdk_root=$ANDROID_HOME --licenses > /dev/null 2>&1
           $SDKM --sdk_root=$ANDROID_HOME "platform-tools" "ndk;27.3.13750724"
           PLAT=$($SDKM --sdk_root=$ANDROID_HOME --list 2>/dev/null | grep -o "platforms;android-37[0-9.]*" | sort -u | head -1)
-          echo "Platform found: '$PLAT'"
           if [ -n "$PLAT" ]; then
             $SDKM --sdk_root=$ANDROID_HOME "$PLAT"
           else
             PLAT=$($SDKM --sdk_root=$ANDROID_HOME --channel=3 --list 2>/dev/null | grep -o "platforms;android-37[0-9.]*" | sort -u | head -1)
-            echo "Platform found in preview channel: '$PLAT'"
             if [ -n "$PLAT" ]; then $SDKM --sdk_root=$ANDROID_HOME --channel=3 "$PLAT"; fi
           fi
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           echo "sdk.dir=$ANDROID_HOME" > project/local.properties
-          ls $ANDROID_HOME/platforms $ANDROID_HOME/ndk
           test -d $ANDROID_HOME/ndk/27.3.13750724
 
       - name: Build debug APK
         working-directory: project
         run: |
           chmod +x gradlew
-          for i in 1 2 3; do
-            if ./gradlew :app_pojavlauncher:assembleDebug --no-daemon --stacktrace > build.log 2>&1; then
-              cat build.log
-              exit 0
-            fi
-            cat build.log
-            sleep 60
-          done
-          MSG=$(grep -A25 "What went wrong" build.log | head -30)
-          echo "::error title=Gradle::${MSG//$'\n'/%0A}"
-          exit 1
+          ./gradlew :app_pojavlauncher:assembleDebug --no-daemon --stacktrace
 
-      - name: Publish APK to release
+      - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
