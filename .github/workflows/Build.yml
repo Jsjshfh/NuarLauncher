@@ -1,4 +1,4 @@
-эname: Build NuarLauncher debug APK
+name: Build NuarLauncher debug APK
 
 on:
   workflow_dispatch:
