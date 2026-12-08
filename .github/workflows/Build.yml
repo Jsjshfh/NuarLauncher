@@ -1,11 +1,73 @@
+name: Build NuarLauncher debug APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    timeout-minutes: 120
+    steps:
+      - name: Download project from release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern "NuarLauncher-repo*.zip"
+          unzip -q NuarLauncher-repo*.zip -d project
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK
+        run: |
+          set +e
+          export ANDROID_HOME=$HOME/android-sdk
+          mkdir -p $ANDROID_HOME/cmdline-tools
+          curl -sL https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip -o cmd.zip
+          unzip -q cmd.zip -d $ANDROID_HOME/cmdline-tools
+          mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
+          SDKM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          yes | $SDKM --sdk_root=$ANDROID_HOME --licenses > /dev/null 2>&1
+          $SDKM --sdk_root=$ANDROID_HOME "platform-tools" "ndk;27.3.13750724"
+          PLAT=$($SDKM --sdk_root=$ANDROID_HOME --list 2>/dev/null | grep -o "platforms;android-37[0-9.]*" | sort -u | head -1)
+          echo "Platform found: '$PLAT'"
+          if [ -n "$PLAT" ]; then
+            $SDKM --sdk_root=$ANDROID_HOME "$PLAT"
+          else
+            PLAT=$($SDKM --sdk_root=$ANDROID_HOME --channel=3 --list 2>/dev/null | grep -o "platforms;android-37[0-9.]*" | sort -u | head -1)
+            echo "Platform found in preview channel: '$PLAT'"
+            if [ -n "$PLAT" ]; then $SDKM --sdk_root=$ANDROID_HOME --channel=3 "$PLAT"; fi
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "sdk.dir=$ANDROID_HOME" > project/local.properties
+          ls $ANDROID_HOME/platforms $ANDROID_HOME/ndk
+          test -d $ANDROID_HOME/ndk/27.3.13750724
+
       - name: Build debug APK
         working-directory: project
         run: |
           chmod +x gradlew
-          if ! ./gradlew :app_pojavlauncher:assembleDebug --no-daemon --stacktrace > build.log 2>&1; then
+          for i in 1 2 3; do
+            if ./gradlew :app_pojavlauncher:assembleDebug --no-daemon --stacktrace > build.log 2>&1; then
+              cat build.log
+              exit 0
+            fi
             cat build.log
-            MSG=$(grep -A25 "What went wrong" build.log | head -30)
-            echo "::error title=Gradle::${MSG//$'\n'/%0A}"
-            exit 1
-          fi
-          cat build.log
+            sleep 60
+          done
+          MSG=$(grep -A25 "What went wrong" build.log | head -30)
+          echo "::error title=Gradle::${MSG//$'\n'/%0A}"
+          exit 1
+
+      - name: Publish APK to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "apk-${{ github.run_number }}-${{ github.run_attempt }}" \
+            project/app_pojavlauncher/build/outputs/apk/debug/*.apk \
+            --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "APK ${{ github.run_number }}"
